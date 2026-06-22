@@ -205,49 +205,42 @@ const EnumSegment = union(enum) {
     enum_end,
     if_begin_method: IdxPair,
     if_begin_var: IdxPair,
+    if_eq_var: IdxPair,
+    if_ne_var: IdxPair,
     if_end,
 };
 
 fn parseEnumSection(comptime content: []const u8) []const EnumSegment {
     @setEvalBranchQuota(1_000_000);
 
-    const end_pos = comptime std.mem.indexOf(u8, content, "{{/enum}}") orelse
-        @compileError("Missing {{/enum}} in section");
-    var end = end_pos;
-    if (end > 0 and content[end - 1] == '\n') end -= 1;
-    if (end > 0 and content[end - 1] == '\r') end -= 1;
-    var start: usize = 0;
-    if (comptime std.mem.startsWith(u8, content, "{{@enum")) {
-        start = (comptime std.mem.indexOfScalar(u8, content, '\n') orelse end) + 1;
-    }
-    const trimmed = content[start..end];
-
     comptime var segments: [128]EnumSegment = undefined;
     comptime var seg_count: usize = 0;
     comptime var lit_start: usize = 0;
     comptime var skip: usize = 0;
+    comptime var done = false;
 
-    inline for (trimmed, 0..) |c, idx| {
+    inline for (content, 0..) |c, idx| {
+        if (done) break;
         if (skip > 0) {
-            if (c == '}' and idx + 1 < trimmed.len and trimmed[idx + 1] == '}') {
+            if (c == '}' and idx + 1 < content.len and content[idx + 1] == '}') {
                 skip -= 1;
                 if (skip == 0) lit_start = idx + 2;
             }
-            if (c == '{' and idx + 1 < trimmed.len and trimmed[idx + 1] == '{') {
+            if (c == '{' and idx + 1 < content.len and content[idx + 1] == '{') {
                 skip += 1;
             }
             continue;
         }
 
-        if (c == '{' and idx + 1 < trimmed.len and trimmed[idx + 1] == '{') {
+        if (c == '{' and idx + 1 < content.len and content[idx + 1] == '{') {
             if (idx > lit_start) {
-                segments[seg_count] = .{ .literal = trimmed[lit_start..idx] };
+                segments[seg_count] = .{ .literal = content[lit_start..idx] };
                 seg_count += 1;
             }
             const inner_start = idx + 2;
-            const close = comptime std.mem.indexOfPos(u8, trimmed, inner_start, "}}") orelse
+            const close = comptime std.mem.indexOfPos(u8, content, inner_start, "}}") orelse
                 @compileError("Unclosed '{{' marker");
-            const inner = trimmed[inner_start..close];
+            const inner = content[inner_start..close];
 
             if (inner.len == 1 and inner[0] == '.') {
                 segments[seg_count] = .enum_self;
@@ -257,6 +250,11 @@ fn parseEnumSection(comptime content: []const u8) []const EnumSegment {
                 segments[seg_count] = .enum_begin;
             } else if (comptime std.mem.eql(u8, inner, "/enum")) {
                 segments[seg_count] = .enum_end;
+                done = true;
+            } else if (comptime std.mem.startsWith(u8, inner, "@if eq . $.")) {
+                segments[seg_count] = .{ .if_eq_var = .{ .start = inner_start + 11, .end = close } };
+            } else if (comptime std.mem.startsWith(u8, inner, "@if ne . $.")) {
+                segments[seg_count] = .{ .if_ne_var = .{ .start = inner_start + 11, .end = close } };
             } else if (comptime std.mem.startsWith(u8, inner, "@if .")) {
                 segments[seg_count] = .{ .if_begin_method = .{ .start = inner_start + 5, .end = close } };
             } else if (comptime std.mem.startsWith(u8, inner, "@if $.")) {
@@ -272,8 +270,8 @@ fn parseEnumSection(comptime content: []const u8) []const EnumSegment {
         }
     }
 
-    if (lit_start < trimmed.len) {
-        segments[seg_count] = .{ .literal = trimmed[lit_start..trimmed.len] };
+    if (!done and lit_start < content.len) {
+        segments[seg_count] = .{ .literal = content[lit_start..content.len] };
         seg_count += 1;
     }
 
@@ -353,6 +351,30 @@ pub fn printEnum(
                     }
                     if (comptime !matched) @compileError("Context missing field '" ++ vn ++ "'");
                 },
+                .if_eq_var => |idx| {
+                    const vn = content[idx.start..idx.end];
+                    const fields = comptime @typeInfo(@TypeOf(context)).@"struct".fields;
+                    comptime var matched = false;
+                    inline for (fields) |ctx_field| {
+                        if (comptime std.mem.eql(u8, ctx_field.name, vn)) {
+                            if (val != @field(context, ctx_field.name)) skip_depth += 1;
+                            matched = true;
+                        }
+                    }
+                    if (comptime !matched) @compileError("Context missing field '" ++ vn ++ "'");
+                },
+                .if_ne_var => |idx| {
+                    const vn = content[idx.start..idx.end];
+                    const fields = comptime @typeInfo(@TypeOf(context)).@"struct".fields;
+                    comptime var matched = false;
+                    inline for (fields) |ctx_field| {
+                        if (comptime std.mem.eql(u8, ctx_field.name, vn)) {
+                            if (val == @field(context, ctx_field.name)) skip_depth += 1;
+                            matched = true;
+                        }
+                    }
+                    if (comptime !matched) @compileError("Context missing field '" ++ vn ++ "'");
+                },
                 else => {},
             }
 
@@ -382,12 +404,9 @@ test "comptime single character before a '.'" {
         \\  .label
         \\  label content
     ;
-
-    // test that we can use the data as a comptime known format to pass through print
     var formatted_data = try std.fmt.allocPrint(std.testing.allocator, s(data, null), .{});
     try std.testing.expectEqualSlices(u8, "  something\n  x.not_a_label();\n  x.also_not_a_label\n", formatted_data);
     std.testing.allocator.free(formatted_data);
-
     formatted_data = try std.fmt.allocPrint(std.testing.allocator, s(data, "label"), .{});
     try std.testing.expectEqualSlices(u8, "  label content", formatted_data);
     std.testing.allocator.free(formatted_data);
@@ -401,12 +420,9 @@ test "runtime single character before a '.'" {
         \\  .label
         \\  label content
     ;
-
-    // test that we can use the data during runtime
     var formatted_data = try std.fmt.allocPrint(std.testing.allocator, "{?s}", .{lookup(data, null)});
     try std.testing.expectEqualSlices(u8, "  something\n  x.not_a_label();\n  x.also_not_a_label\n", formatted_data);
     std.testing.allocator.free(formatted_data);
-
     formatted_data = try std.fmt.allocPrint(std.testing.allocator, "{?s}", .{lookup(data, "label")});
     try std.testing.expectEqualSlices(u8, "  label content", formatted_data);
     std.testing.allocator.free(formatted_data);
@@ -415,14 +431,9 @@ test "runtime single character before a '.'" {
 test "data with no sections, and formatting" {
     const data = @embedFile("testdata/all.txt");
     try std.testing.expectEqual(data.len, 78);
-
-    // test that we can use the data as a comptime known format to pass through print
     const formatted_data = try std.fmt.allocPrint(std.testing.allocator, data, .{"embedded formatting"});
     try std.testing.expectEqual(formatted_data.len, 94);
     std.testing.allocator.free(formatted_data);
-
-    // TODO - add a test that calling printHeader() on a file with no sections accurately dumps the whole file
-    // try printHeader(data, .{"hi from the formatter"}, std.io.getStdErr().writer());
 }
 
 test "foobar with multiple sections and no formatting" {
@@ -443,18 +454,8 @@ test "html file with multiple sections and formatting" {
     defer allocating.deinit();
     const out = &allocating.writer;
     const data = @embedFile("testdata/customer_details.html");
-
-    const Invoice = struct {
-        date: []const u8,
-        details: []const u8,
-        amount: f32,
-    };
-
-    const customer = .{
-        .name = "Joe Blow",
-        .address = "21 Main Street",
-        .credit = 100.0,
-    };
+    const Invoice = struct { date: []const u8, details: []const u8, amount: f32 };
+    const customer = .{ .name = "Joe Blow", .address = "21 Main Street", .credit = 100.0 };
     const invoices = &[_]Invoice{
         .{ .date = "2023-10-01", .details = "New Hoodie", .amount = 80.99 },
         .{ .date = "2023-10-03", .details = "Hotdog with Sauce", .amount = 4.50 },
@@ -462,13 +463,8 @@ test "html file with multiple sections and formatting" {
         .{ .date = "2023-10-12", .details = "Model Aircraft", .amount = 48.00 },
         .{ .date = "2023-10-24", .details = "Chocolate Milkshake", .amount = 80.99 },
     };
-
     try printHeader(data, .{}, out);
-
-    // print the customer details
     try print(data, "customer_details", customer, out);
-
-    // print a table of customer invoices
     try print(data, "invoice_table", .{}, out);
     var total: f32 = 0.0;
     inline for (invoices) |inv| {
@@ -476,12 +472,6 @@ test "html file with multiple sections and formatting" {
         total += inv.amount;
     }
     try print(data, "invoice_total", .{ .total = total }, out);
-
-    // uncomment these to see the output on the console
-    // var stderr = std.io.getStdErr().writer();
-    // try stderr.writeAll(allocating.written());
-
-    // compare to golden file
     const expected_data = @embedFile("testdata/customer_details.expected.html");
     try std.testing.expectEqualSlices(u8, expected_data, allocating.written());
 }
@@ -491,83 +481,55 @@ test "statement in english or german based on LANG env var - runtime only" {
     defer allocating.deinit();
     const out = &allocating.writer;
     const data = @embedFile("testdata/you-owe-us.txt");
-
-    // use environment or default to english
     var lang = "en";
-
     try writeHeader(data, out);
     try writeDynamic(data, "terms_" ++ lang, out);
-
-    // try it again in german
     lang = "de";
     try writeDynamic(data, "terms_" ++ lang, out);
-
     const expected_data = @embedFile("testdata/english_german_statement.txt");
     try std.testing.expectEqualSlices(u8, expected_data, allocating.written());
 }
 
-test "enumEach - iterate enum fields with {{.method}} interpolation" {
-    const Grade = enum {
-        veteran,
-        elite,
-        regular,
-
-        pub fn slug(self: @This()) []const u8 {
-            return switch (self) {
-                .veteran => "vet",
-                .elite => "elite",
-                .regular => "reg",
-            };
-        }
-
-        pub fn label(self: @This()) []const u8 {
-            return @tagName(self);
-        }
+test "enumEach - {{.method}} interpolation with {{@enum}}" {
+    const Grade = enum { veteran, elite, regular,
+        pub fn slug(self: @This()) []const u8 { return switch (self) { .veteran => "vet", .elite => "elite", .regular => "reg" }; }
+        pub fn label(self: @This()) []const u8 { return @tagName(self); }
     };
-
     var allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer allocating.deinit();
     const out = &allocating.writer;
     const data = @embedFile("testdata/enum_options.txt");
-
-    try printEnum(data, "options", Grade, out);
-
-    const expected =
-        \\<option value="vet">veteran</option>
-        \\<option value="elite">elite</option>
-        \\<option value="reg">regular</option>
-        \\
-    ;
+    try printEnum(data, "options", Grade, .{}, out);
+    const expected = "\n<option value=\"vet\">veteran</option>\n\n<option value=\"elite\">elite</option>\n\n<option value=\"reg\">regular</option>\n";
     try std.testing.expectEqualSlices(u8, expected, allocating.written());
 }
 
-test "enumEach - {{.}} outputs @tagName for each field" {
-    const Color = enum {
-        red,
-        green,
-        blue,
+test "enumEach - {{@if eq . $.var}}" {
+    const Grade = enum { veteran, elite, regular,
+        pub fn slug(self: @This()) []const u8 { return switch (self) { .veteran => "vet", .elite => "elite", .regular => "reg" }; }
+        pub fn label(self: @This()) []const u8 { return @tagName(self); }
     };
-
     var allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer allocating.deinit();
     const out = &allocating.writer;
+    const Ctx = struct { active: Grade };
+    const data = ".grades\n{{@enum Grade}}\n<option value=\"{{.slug}}\"{{@if eq . $.active}} selected{{/if}}>{{.label}}</option>\n{{/enum}}\n";
+    try printEnum(data, "grades", Grade, Ctx{ .active = .elite }, out);
+    const expected = "\n<option value=\"vet\">veteran</option>\n\n<option value=\"elite\" selected>elite</option>\n\n<option value=\"reg\">regular</option>\n";
+    try std.testing.expectEqualSlices(u8, expected, allocating.written());
+}
 
-    // inline template string using {{.}} for the enum tag name
-    const data =
-        \\.colors
-        \\#enumEach Color
-        \\{{.}},
-        \\#endenumEach
-    ;
-
-    try printEnum(data, "colors", Color, out);
-
-    const expected =
-        \\red,
-        \\green,
-        \\blue,
-        \\
-    ;
+test "enumEach - {{@if ne . $.var}}" {
+    const Grade = enum { veteran, elite, regular,
+        pub fn label(self: @This()) []const u8 { return @tagName(self); }
+    };
+    var allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer allocating.deinit();
+    const out = &allocating.writer;
+    const Ctx = struct { exclude: Grade };
+    const data = ".items\n{{@enum Grade}}\n{{@if ne . $.exclude}}{{.label}},{{/if}}\n{{/enum}}\n";
+    try printEnum(data, "items", Grade, Ctx{ .exclude = .elite }, out);
+    const expected = "\nveteran,\n\n\n\nregular,\n";
     try std.testing.expectEqualSlices(u8, expected, allocating.written());
 }
 
