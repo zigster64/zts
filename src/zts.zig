@@ -338,8 +338,10 @@ pub fn printEnum(
     }
 
     // ── Per-field loop ─────────────────────────────────────────
-    inline for (comptime std.meta.fields(EnumType)) |field| {
-        const val = comptime @as(EnumType, @enumFromInt(field.value));
+    const enum_info = @typeInfo(EnumType).@"enum";
+
+    inline for (comptime enum_info.field_values) |field_value| {
+        const val = comptime @as(EnumType, @enumFromInt(field_value));
         var skip_depth: usize = 0;
 
         inline for (segments[enum_begin_idx + 1 .. enum_end_idx]) |seg| {
@@ -354,11 +356,11 @@ pub fn printEnum(
                 },
                 .if_begin_var => |idx| {
                     const vn = content[idx.start..idx.end];
-                    const fields = comptime @typeInfo(@TypeOf(context)).@"struct".fields;
+                    const field_names = comptime @typeInfo(@TypeOf(context)).@"struct".field_names;
                     comptime var matched = false;
-                    inline for (fields) |ctx_field| {
-                        if (comptime std.mem.eql(u8, ctx_field.name, vn)) {
-                            if (!isTruthy(@field(context, ctx_field.name))) skip_depth += 1;
+                    inline for (field_names) |ctx_field| {
+                        if (comptime std.mem.eql(u8, ctx_field, vn)) {
+                            if (!isTruthy(@field(context, ctx_field))) skip_depth += 1;
                             matched = true;
                         }
                     }
@@ -366,11 +368,11 @@ pub fn printEnum(
                 },
                 .if_eq_var => |idx| {
                     const vn = content[idx.start..idx.end];
-                    const fields = comptime @typeInfo(@TypeOf(context)).@"struct".fields;
+                    const field_names = comptime @typeInfo(@TypeOf(context)).@"struct".field_names;
                     comptime var matched = false;
-                    inline for (fields) |ctx_field| {
-                        if (comptime std.mem.eql(u8, ctx_field.name, vn)) {
-                            if (val != @field(context, ctx_field.name)) skip_depth += 1;
+                    inline for (field_names) |ctx_field| {
+                        if (comptime std.mem.eql(u8, ctx_field, vn)) {
+                            if (val != @field(context, ctx_field)) skip_depth += 1;
                             matched = true;
                         }
                     }
@@ -378,11 +380,11 @@ pub fn printEnum(
                 },
                 .if_ne_var => |idx| {
                     const vn = content[idx.start..idx.end];
-                    const fields = comptime @typeInfo(@TypeOf(context)).@"struct".fields;
+                    const field_names = comptime @typeInfo(@TypeOf(context)).@"struct".field_names;
                     comptime var matched = false;
-                    inline for (fields) |ctx_field| {
-                        if (comptime std.mem.eql(u8, ctx_field.name, vn)) {
-                            if (val == @field(context, ctx_field.name)) skip_depth += 1;
+                    inline for (field_names) |ctx_field| {
+                        if (comptime std.mem.eql(u8, ctx_field, vn)) {
+                            if (val == @field(context, ctx_field)) skip_depth += 1;
                             matched = true;
                         }
                     }
