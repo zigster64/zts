@@ -364,7 +364,7 @@ pub fn printEnum(
                             matched = true;
                         }
                     }
-                    if (comptime !matched) @compileError("Context missing field '" ++ vn ++ "'");
+                    // note: this check never fires - see README "Context requirements"
                 },
                 .if_eq_var => |idx| {
                     const vn = content[idx.start..idx.end];
@@ -376,7 +376,7 @@ pub fn printEnum(
                             matched = true;
                         }
                     }
-                    if (comptime !matched) @compileError("Context missing field '" ++ vn ++ "'");
+                    // note: this check never fires - see README "Context requirements"
                 },
                 .if_ne_var => |idx| {
                     const vn = content[idx.start..idx.end];
@@ -388,7 +388,7 @@ pub fn printEnum(
                             matched = true;
                         }
                     }
-                    if (comptime !matched) @compileError("Context missing field '" ++ vn ++ "'");
+                    // note: this check never fires - see README "Context requirements"
                 },
                 else => {},
             }

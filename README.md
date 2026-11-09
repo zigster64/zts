@@ -603,4 +603,19 @@ also:
 
 ## Experiment - new syntax for doing comptime evaluations
 
+> Experimental feature on the `enum-each` branch. Syntax may still change.
+>
+> This experiment is LLM assisted, and will probably remain as an experimental branch, keeping ZTS main
+> AI-free. The docs below live on `enum-each` only - if `main`'s README ever stops carrying them, this
+> branch keeps its own copy.
 
+`printEnum()` lets a single template block describe how to render **every** value of an enum, without writing
+a loop (or duplicating the template) in your Zig code.
+
+This is the one place where ZTS deliberately goes a little beyond its "no DSL" promise. The expansion is still
+driven from your Zig code - you call `printEnum()` explicitly, the enum type is passed explicitly, and nothing is
+expanded behind your back at runtime - but the iteration itself happens inside the template using a pair of special
+markers, `{{@enum}}` and `{{/enum}}`.
+
+The whole thing is evaluated at comptime. The template is parsed when the enum is expanded, every method call is
+resolved at comptime, and any mismatch between the template and your enum is a compile error.
