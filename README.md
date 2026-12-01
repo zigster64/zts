@@ -606,8 +606,7 @@ also:
 > Experimental feature on the `enum-each` branch. Syntax may still change.
 >
 > This experiment is LLM assisted, and will probably remain as an experimental branch, keeping ZTS main
-> AI-free. The docs below live on `enum-each` only - if `main`'s README ever stops carrying them, this
-> branch keeps its own copy.
+> AI-free.
 
 `printEnum()` lets a single template block describe how to render **every** value of an enum, without writing
 a loop (or duplicating the template) in your Zig code.
