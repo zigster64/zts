@@ -6,6 +6,17 @@ A template library for Zig that executes at comptime to divide a given input fil
 
 # Jun 2026 - Updated to work with Zig 0.16
 
+# AI disclosure
+
+ZTS was designed and written without any LLM assistance.
+
+The main branch is pure late nights and hacking to get comptime strings fed to std.print statements.
+
+There IS an experimental branch 'enum-each' which im using to experiment with adding some traditional
+template commands to operate over enums. I have been using Deepseek with this to generate tests, so 
+that branch can be considered AI assisted.  Its there if you want to play with the experiment, but 
+I dont think I will be merging it any time soon, so the main branch of ZTS will remain AI-free
+
 # Breaking Change - Nov 2025
 
 Refer to this issue for discussion
